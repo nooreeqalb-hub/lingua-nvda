@@ -70,10 +70,11 @@ class SynthDriver(BaseSynthDriver):
 		self._pending_notice = None
 		self._notices = []
 		self._announced = set()
+		self._announced_voice = set()
 		self._previous_synth = self._remember_previous_synth()
 		self._eloquence_module = engines.find_eloquence()
 		self._host = engines.EngineHost(self._eloquence_module)
-		self._routes = routes.load(bool(self._eloquence_module))
+		self._routes, self._scripts = routes.load(bool(self._eloquence_module))
 		self._start_engines()
 		synthIndexReached.register(self._relay_index)
 		synthDoneSpeaking.register(self._relay_done)
@@ -81,21 +82,27 @@ class SynthDriver(BaseSynthDriver):
 		self._speak_soon(self._ready_text())
 
 	def _ready_text(self):
-		"""One line naming what each language got, and the way to test it."""
+		"""One short line naming what the languages got, and the way to test them."""
 		parts = list(self._notices)
 		self._notices = []
 		by_engine = {}
-		for lang in langs.LANGUAGES:
-			engine = self._host.get(self._routes.get(lang, {}).get("engine") or "espeak")
+		for lang in langs.configured(self._scripts):
+			route = self._routes.get(lang) or {}
+			engine = self._host.get(route.get("engine") or "espeak")
 			label = engine.label if engine is not None else engines.ESPEAK_LABEL
 			by_engine.setdefault(label, []).append(langs.english_name(lang))
 		parts.append("Lingua is ready.")
 		for label, names in by_engine.items():
-			joined = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
-			verb = "is" if len(names) == 1 else "are"
-			parts.append("%s %s read with %s." % (joined, verb, label))
+			if len(names) == 1:
+				parts.append("%s is read with %s." % (names[0], label))
+			elif len(names) <= 4:
+				joined = ", ".join(names[:-1]) + " and " + names[-1]
+				parts.append("%s are read with %s." % (joined, label))
+			else:
+				parts.append("%s and %d more languages are read with %s." % (names[0], len(names) - 1, label))
 		parts.append(
-			"To test every language, open the NVDA menu, Tools, Lingua, Test every language.",
+			"To test every language, open the NVDA menu, Tools, Lingua, Test every language. "
+			"To change the language for a script, use the same menu, Language for a script.",
 		)
 		return " ".join(parts)
 
@@ -113,8 +120,8 @@ class SynthDriver(BaseSynthDriver):
 
 	def _start_engines(self):
 		wanted = []
-		for lang in langs.LANGUAGES:
-			key = self._routes[lang]["engine"]
+		for lang in langs.languages():
+			key = (self._routes.get(lang) or {}).get("engine") or "espeak"
 			if key not in wanted:
 				wanted.append(key)
 		if "espeak" not in wanted:
@@ -136,11 +143,14 @@ class SynthDriver(BaseSynthDriver):
 		"""Route the languages that wanted a broken engine to eSpeak, and say so."""
 		engine = self._host.get(key)
 		label = engine.label if engine is not None else key
-		affected = [lang for lang in langs.LANGUAGES if self._routes[lang]["engine"] == key]
+		affected = [
+			lang for lang in langs.languages()
+			if (self._routes.get(lang) or {}).get("engine") == key
+		]
 		if not affected:
 			return
 		for lang in affected:
-			self._routes[lang] = {"engine": "espeak", "voice": routes.ESPEAK_VOICES.get(lang)}
+			self._routes[lang] = {"engine": "espeak", "voice": langs.voice_of(lang)}
 		names = ", ".join(langs.english_name(lang) for lang in affected)
 		self._notices.append(
 			"Lingua: %s could not start. %s is read with %s." % (label, names, engines.ESPEAK_LABEL),
@@ -156,7 +166,7 @@ class SynthDriver(BaseSynthDriver):
 	# Speaking
 
 	def speak(self, speechSequence):
-		runs = langs.split(speechSequence)
+		runs = langs.split(speechSequence, self._scripts)
 		log.info("Lingua: speaking %d run(s): %s" % (len(runs), [lang for lang, _items in runs]))
 		if not runs:
 			# Nothing to say, but NVDA is still waiting to hear that we finished.
@@ -191,10 +201,11 @@ class SynthDriver(BaseSynthDriver):
 				continue
 			items = list(items)
 			notice, self._pending_notice = self._pending_notice, None
-			if notice:
-				items.insert(0, notice + " ")
+			voice_notice = self._set_voice(engine, lang)
+			for extra in (voice_notice, notice):
+				if extra:
+					items.insert(0, extra + " ")
 			log.info("Lingua: run %d of %d on %s (%s)" % (self._run_index + 1, len(self._runs), engine.label, lang))
-			engine.set_voice(self._routes.get(lang, {}).get("voice"))
 			self._arm_timer(items)
 			self._awaiting = True
 			try:
@@ -208,6 +219,20 @@ class SynthDriver(BaseSynthDriver):
 				continue
 			return
 
+	def _set_voice(self, engine, lang):
+		"""Give a language its voice. If the engine has none, say so once and use English."""
+		voice = (self._routes.get(lang) or {}).get("voice") or langs.voice_of(lang)
+		if engine.set_voice(voice):
+			return None
+		if lang in self._announced_voice:
+			return None
+		self._announced_voice.add(lang)
+		log.warning("Lingua: %s has no voice for %r" % (engine.label, lang))
+		engine.set_voice("en")
+		return "Lingua: there is no %s voice here. Reading it with the English voice." % (
+			langs.english_name(lang),
+		)
+
 	def _engine_for(self, lang):
 		"""The working engine for a language, falling back to eSpeak once, loudly."""
 		route = self._routes.get(lang) or self._routes.get("en") or {"engine": "espeak"}
@@ -218,7 +243,7 @@ class SynthDriver(BaseSynthDriver):
 		if key == "espeak":
 			return None
 		label = engine.label if engine is not None else key
-		self._routes[lang] = {"engine": "espeak", "voice": routes.ESPEAK_VOICES.get(lang)}
+		self._routes[lang] = {"engine": "espeak", "voice": langs.voice_of(lang)}
 		if key not in self._announced:
 			self._announced.add(key)
 			self._pending_notice = "Lingua: %s could not start. %s is read with %s." % (
@@ -327,23 +352,55 @@ class SynthDriver(BaseSynthDriver):
 		except Exception:
 			pass
 
+	# The language each script uses
+
+	def script_language(self, script):
+		"""The language a script is set to, or its default."""
+		return self._scripts.get(script) or langs.default_scripts().get(script)
+
+	def set_script_language(self, script, lang):
+		"""Choose the language for one script, and remember it."""
+		if lang not in langs.choices(script) and lang != langs.AUTO:
+			return False
+		self._scripts[script] = lang
+		return routes.save(self._routes, self._scripts)
+
+	@property
+	def scripts(self):
+		return dict(self._scripts)
+
 	# What the commands ask about
 
+	def _label_for(self, lang):
+		"""How one language is read, in words a listener can act on."""
+		route = self._routes.get(lang) or {}
+		engine = self._host.get(route.get("engine") or "espeak")
+		label = engine.label if engine is not None else engines.ESPEAK_LABEL
+		if engine is not None and not engine.running:
+			return "%s, not working" % label
+		voice = (route.get("voice") if route else None) or langs.voice_of(lang)
+		if engine is not None and engine.running and not engine.has_voice(voice):
+			return "%s, no %s voice" % (label, langs.english_name(lang))
+		if not langs.has_own_voice(lang):
+			borrowed = langs.borrowed_voice_name(lang)
+			if borrowed:
+				return "%s with the %s voice" % (label, borrowed)
+		return label
+
+	def _line_for(self, lang):
+		return "%s, %s. %s" % (langs.english_name(lang), self._label_for(lang), langs.sample(lang))
+
 	def test_text(self):
-		"""One sentence per language, each named in English first.
+		"""One sentence per language Lingua is set to read, each named in English first.
 
 		Spoken as a single utterance, so the name of a voice is heard before its
 		sentence: a language that stays silent is named out loud before it goes quiet.
 		"""
-		lines = []
-		for lang in langs.LANGUAGES:
-			route = self._routes.get(lang, {})
-			engine = self._host.get(route.get("engine") or "espeak")
-			label = engine.label if engine is not None else "no voice"
-			if engine is not None and not engine.running:
-				label = "%s, not working" % engine.label
-			lines.append("%s, %s. %s" % (langs.english_name(lang), label, langs.sample(lang)))
-		return " ".join(lines)
+		return " ".join(self._line_for(lang) for lang in langs.configured(self._scripts))
+
+	def all_test_text(self):
+		"""One sentence for every language eSpeak NG can speak, named in English first."""
+		return " ".join(self._line_for(lang) for lang in langs.languages())
 
 	def status_text(self):
 		parts = []
@@ -351,8 +408,10 @@ class SynthDriver(BaseSynthDriver):
 			parts.append("%s is %s" % (engine.label, "working" if engine.running else "not working"))
 		if len(self._host.engines) == 1:
 			parts.append("Eloquence is not installed")
-		route_parts = []
-		for lang in langs.LANGUAGES:
-			engine = self._host.get(self._routes.get(lang, {}).get("engine") or "espeak")
-			route_parts.append("%s: %s" % (langs.english_name(lang), engine.label if engine else "nothing"))
-		return "Lingua. %s. %s." % (", ".join(parts), "; ".join(route_parts))
+		script_parts = []
+		for script in langs.multi_choice_scripts():
+			script_parts.append(
+				"%s script: %s" % (langs.script_name(script), langs.choice_name(self.script_language(script))),
+			)
+		tail = "Every other script has one language."
+		return "Lingua. %s. %s. %s" % (", ".join(parts), "; ".join(script_parts), tail)
