@@ -77,15 +77,74 @@ class Engine:
 				log.error("Lingua: %s did not cancel cleanly" % self.label, exc_info=True)
 
 	def set_voice(self, voiceId):
-		"""Pick a voice by id, ignoring engines and voices that do not have one."""
+		"""Pick a voice by id, using a nearby voice of the same language if need be.
+
+		eSpeak NG names some languages by an accent ("en-us" rather than "en"), and
+		an older or newer eSpeak NG may not have every language at all. Trying the
+		plain id first, then the accents of it, then any voice whose own language is
+		the one asked for, keeps a language reachable on whatever build is installed.
+		Returns True when a voice was set, False when this engine has none for it.
+		"""
 		if self.driver is None or not voiceId:
 			return True
-		try:
-			self.driver.voice = voiceId
-			return True
-		except Exception:
-			log.warning("Lingua: %s has no voice %r" % (self.label, voiceId))
+		candidates = self.voice_ids(voiceId)
+		candidates.append(voiceId)
+		for candidate in candidates:
+			try:
+				self.driver.voice = candidate
+				return True
+			except Exception:
+				continue
+		log.warning("Lingua: %s has no voice %r" % (self.label, voiceId))
+		return False
+
+	def has_voice(self, voiceId):
+		"""Whether this engine can speak a language at all, without changing anything."""
+		if self.driver is None:
 			return False
+		if not voiceId:
+			return True
+		try:
+			available = self.driver.availableVoices
+		except Exception:
+			return True
+		if not available:
+			# This driver does not list its voices; let the attempt decide.
+			return True
+		return bool(self.voice_ids(voiceId))
+
+	def voice_ids(self, voiceId):
+		"""The ids this engine offers for a language, best first, without the raw id."""
+		wanted = str(voiceId).lower()
+		try:
+			available = self.driver.availableVoices
+		except Exception:
+			available = {}
+		found = []
+		try:
+			keys = {str(key).lower(): key for key in available}
+		except Exception:
+			keys = {}
+		if wanted in keys:
+			found.append(keys[wanted])
+		for key in sorted(keys):
+			if key.startswith(wanted + "-") or key.startswith(wanted + "_"):
+				found.append(keys[key])
+		try:
+			for key, info in available.items():
+				language = (getattr(info, "language", "") or "").lower()
+				if language == wanted or language.startswith(wanted + "-") or language.startswith(wanted + "_"):
+					found.append(key)
+		except Exception:
+			pass
+		seen = set()
+		ordered = []
+		for key in found:
+			if key in seen:
+				continue
+			seen.add(key)
+			ordered.append(key)
+		return ordered
 
 
 def _driver_module(name):
