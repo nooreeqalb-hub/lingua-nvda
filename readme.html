@@ -7,39 +7,45 @@
 <body>
 <h1>Lingua</h1>
 
-<p>Lingua is one synthesizer for NVDA that reads each language with the voice that suits it. Hindi, Urdu and Arabic are read with eSpeak NG, which comes with NVDA. English is read with Eloquence when Eloquence is installed, and with eSpeak NG when it is not. Lingua starts those voices itself, so nothing else has to be installed.</p>
+<p>Lingua is one synthesizer for NVDA that reads each language with the voice that suits it. It reads every language eSpeak NG can speak, in that language's own voice, and English with Eloquence when Eloquence is installed. Lingua starts those voices itself, so nothing else has to be installed.</p>
 
 <h2>Choosing Lingua</h2>
 <ol>
 <li>Press NVDA control S to open the list of synthesizers.</li>
 <li>Choose Lingua and press Enter.</li>
-<li>Lingua says one short line: which voice each language got, and where the test is.</li>
+<li>Lingua says one short line: which voices the languages got, and where the test is.</li>
 </ol>
 <p>If Lingua cannot start any voice at all, it refuses to load and NVDA goes back to the synthesizer you were using, so you are never left without speech.</p>
 
+<h2>Saying which language a shared script is</h2>
+<p>Lingua chooses the language of each run of text by its script. Where one script is used by several languages, the choice is yours. Open the NVDA menu, Tools, Lingua, Language for a script, and choose the script. Each press moves to the next language for that script and says where it landed, how many choices there are, and what comes next. The choice is saved.</p>
+<p>The scripts with more than one language are Arabic, Armenian, Bengali, Cyrillic, Devanagari, Ethiopic, Greek, Han, Latin and Myanmar. Every other script has one language.</p>
+<p>Arabic script starts on Automatic, which reads Urdu when the text carries Urdu's own letters and Arabic when it does not. Persian is a choice of its own, because Persian text usually carries letters Urdu also uses. Sanskrit has no voice of its own in eSpeak NG and is read with the Hindi voice.</p>
+
 <h2>Testing every language</h2>
 <p>Open the NVDA menu, Tools, Lingua, Test every language. The shortcut is NVDA control alt L.</p>
-<p>Lingua says one line per language, and names the voice before the sentence:</p>
+<p>Lingua says one line for every language it is set to read, and names the voice before the sentence:</p>
 <ul>
 <li>English, eSpeak NG. Hello. This is the English voice.</li>
 <li>Hindi, eSpeak NG. A sentence in Hindi.</li>
 <li>Urdu, eSpeak NG. A sentence in Urdu.</li>
 <li>Arabic, eSpeak NG. A sentence in Arabic.</li>
 </ul>
-<p>Every line names its voice first, so a language that stays silent still tells you which one it was.</p>
-<p>The same menu has <q>What Lingua is using</q>, which says which voices are working, and <q>How to use Lingua</q>.</p>
+<p>Every line names its voice first, so a language that stays silent still tells you which one it was. A language this eSpeak NG has no voice for is named as having none, rather than read in the wrong voice.</p>
+<p>The same menu has <q>Test every language eSpeak has</q>, which goes through all 128 languages, and <q>What Lingua is using</q>, which says which engines are working and which language each shared script is set to.</p>
 
 <h2>When a voice cannot start</h2>
-<p>Lingua never changes a voice silently. If Eloquence is installed but cannot start, Lingua says so, names the language affected, and reads that language with eSpeak NG instead. If a voice stops answering in the middle of a sentence, Lingua moves on to the next part rather than leaving NVDA waiting.</p>
+<p>Lingua never changes a voice silently. If Eloquence is installed but cannot start, Lingua says so, names the language affected, and reads that language with eSpeak NG instead. If an engine has no voice at all for a language, Lingua says so once and reads it with the English voice. If a voice stops answering in the middle of a sentence, Lingua moves on to the next part rather than leaving NVDA waiting.</p>
 
 <h2>Going back</h2>
 <p>Press NVDA control S and choose your old synthesizer. Nothing else on your computer is changed, and nothing is installed outside NVDA.</p>
 
 <h2>What this build does not do yet</h2>
 <ul>
-<li>No settings dialog yet. English goes to Eloquence when Eloquence is installed, everything else to eSpeak NG.</li>
+<li>No settings dialog. English goes to Eloquence when Eloquence is installed, everything else to eSpeak NG.</li>
 <li>Rate, pitch and volume are the engines' own settings, so they are not shown in Lingua's settings.</li>
-<li>Languages other than these four are read with the English voice.</li>
+<li>A script's language is chosen by pressing the menu item in turn, not from a list.</li>
+<li>Text in a script eSpeak NG has no voice for is read with the English voice.</li>
 </ul>
 
 <h2>Licence</h2>
