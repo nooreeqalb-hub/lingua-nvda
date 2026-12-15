@@ -1,7 +1,12 @@
 # Lingua: menu commands, the one-press voice test, and the language for a script.
 # Copyright (C) 2026 The Lingua project. GPL-2.0-or-later, the same licence as NVDA.
-"""Lingua's commands: test every language, hear what Lingua is using, and say
-which language a shared script should be read in."""
+"""Lingua's commands and settings.
+
+The settings say, for each script, which synthesizer reads it, which of that
+synthesizer's voices, and which language of the script it is. Everything listed
+there is something NVDA actually has; nothing is chosen by looking for a
+particular synthesizer.
+"""
 
 import globalPluginHandler
 import gui
@@ -28,13 +33,21 @@ HELP = (
 	"Choose Lingua in the list of synthesizers, NVDA control S. "
 	"Then open the NVDA menu, Tools, Lingua, Test every language, "
 	"or press NVDA control alt L. "
-	"When Eloquence is installed it reads English; otherwise eSpeak NG reads English too. "
-	"Every other language is read with eSpeak NG. "
-	"Where one script is used by several languages, the menu item Language for a script "
-	"names the languages in turn: press it until you hear the one you want. "
-	"If a voice cannot start, Lingua says so out loud and reads that language with eSpeak NG. "
+	"Every script, English included, is read with the synthesizer, voice and language "
+	"you choose in the NVDA menu, Tools, Lingua, Lingua settings. "
+	"Until you change them, English keeps the voice you already had, and every other "
+	"language is read with eSpeak NG. "
+	"Where one script is used by several languages, the language can also be changed "
+	"from the same menu with Language for a script: press it until you hear the one you want. "
+	"If a voice cannot start, Lingua says so out loud and reads that script with eSpeak NG. "
 	"To go back to your old voice, press NVDA control S and choose it."
 )
+
+# The scripts in the order the settings list them: English first, then the two
+# Rosh reads most, then the rest by name.
+FIRST_SCRIPTS = ("latin", "devanagari", "arabic")
+
+DEFAULT_VOICE_LABEL = "The synthesizer's own voice"
 
 
 def _active_lingua():
@@ -57,6 +70,154 @@ def _clear_the_queue():
 			log.error("Lingua: %s failed" % name, exc_info=True)
 
 
+def _script_order():
+	first = [name for name in FIRST_SCRIPTS if name in langs.SCRIPTS]
+	rest = sorted(
+		(name for name in langs.SCRIPTS if name not in first),
+		key=lambda name: langs.script_name(name),
+	)
+	return first + rest
+
+
+class LinguaSettingsPanel(gui.settingsDialogs.SettingsPanel):
+	"""One script at a time: which synthesizer, which voice, which language."""
+
+	title = "Lingua"
+
+	def makeSettings(self, settingsSizer):
+		helper = gui.guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
+		intro = wx.StaticText(
+			self,
+			label=(
+				"Choose what reads each script: the synthesizer, the voice and the language. "
+				"Only synthesizers and voices installed in NVDA are listed. "
+				"Changes take effect when you press OK."
+			),
+		)
+		try:
+			intro.Wrap(self.GetClientSize().width or 500)
+		except Exception:
+			pass
+		helper.addItem(intro)
+		synth = _active_lingua()
+		if synth is not None:
+			self._scripts = synth.scripts
+		else:
+			self._scripts = routes.load(engines.previous_synth())
+		self._order = _script_order()
+		self._drivers = engines.installed_drivers()
+		self._voiceIds = [None]
+		self._voiceCache = {}
+		self.scriptChoice = helper.addLabeledControl(
+			"&Script:", wx.Choice, choices=[langs.script_name(name) for name in self._order]
+		)
+		self.driverChoice = helper.addLabeledControl("&Synthesizer:", wx.Choice, choices=[])
+		self.voiceChoice = helper.addLabeledControl("&Voice:", wx.Choice, choices=[])
+		self.languageChoice = helper.addLabeledControl("&Language:", wx.Choice, choices=[])
+		self._current = self._order[0]
+		self.scriptChoice.Bind(wx.EVT_CHOICE, self._on_script)
+		self.driverChoice.Bind(wx.EVT_CHOICE, self._on_driver)
+		self.voiceChoice.Bind(wx.EVT_CHOICE, self._on_voice)
+		self.languageChoice.Bind(wx.EVT_CHOICE, self._on_language)
+		self.scriptChoice.SetSelection(0)
+		self._show_script(self._order[0])
+
+	# What the controls show
+
+	def _chosen_script(self):
+		index = self.scriptChoice.GetSelection()
+		if 0 <= index < len(self._order):
+			return self._order[index]
+		return self._order[0]
+
+	def _show_script(self, script):
+		self._current = script
+		route = self._scripts.get(script) or {}
+		names = [name for name, label in self._drivers]
+		self.driverChoice.Set([label for name, label in self._drivers])
+		driver = route.get("driver") or engines.ESPEAK
+		index = names.index(driver) if driver in names else 0
+		self.driverChoice.SetSelection(index if names else -1)
+		self._show_voices(names[index] if names else None, route.get("voice"))
+		choices = list(langs.choices(script))
+		self.languageChoice.Set([langs.choice_name(code) for code in choices])
+		language = route.get("language") or choices[0]
+		self.languageChoice.SetSelection(choices.index(language) if language in choices else 0)
+
+	def _show_voices(self, driver, voice):
+		if driver in self._voiceCache:
+			voices = self._voiceCache[driver]
+		else:
+			voices = engines.driver_voices(driver) if driver else {}
+			self._voiceCache[driver] = voices
+		ids = [None] + list(voices)
+		labels = [DEFAULT_VOICE_LABEL] + [voices[key] for key in voices]
+		if voice and voice not in voices:
+			ids.append(voice)
+			labels.append("%s, no longer installed" % voice)
+		self._voiceIds = ids
+		self.voiceChoice.Set(labels)
+		self.voiceChoice.SetSelection(ids.index(voice) if voice in ids else 0)
+
+	def _collect(self, script):
+		names = [name for name, label in self._drivers]
+		index = self.driverChoice.GetSelection()
+		driver = names[index] if 0 <= index < len(names) else engines.ESPEAK
+		index = self.voiceChoice.GetSelection()
+		voice = self._voiceIds[index] if 0 <= index < len(self._voiceIds) else None
+		choices = list(langs.choices(script))
+		index = self.languageChoice.GetSelection()
+		language = choices[index] if 0 <= index < len(choices) else choices[0]
+		self._scripts[script] = {"driver": driver, "voice": voice, "language": language}
+		return self._scripts[script]
+
+	# What happens when something is changed
+
+	def _on_script(self, evt=None):
+		self._collect(self._current)
+		self._show_script(self._chosen_script())
+
+	def _on_voice(self, evt=None):
+		self._collect(self._current)
+
+	def _on_driver(self, evt=None):
+		script = self._chosen_script()
+		names = [name for name, label in self._drivers]
+		index = self.driverChoice.GetSelection()
+		driver = names[index] if 0 <= index < len(names) else engines.ESPEAK
+		# Another synthesizer's voices are different ones, so its own voice is used.
+		self._show_voices(driver, None)
+		route = self._scripts.get(script) or {}
+		self._scripts[script] = {
+			"driver": driver,
+			"voice": None,
+			"language": route.get("language") or langs.choices(script)[0],
+		}
+
+	def _on_language(self, evt=None):
+		script = self._current
+		before = dict(self._scripts.get(script) or {})
+		route = self._collect(script)
+		if route.get("voice") == routes.default_voice(before.get("driver"), before.get("language")):
+			# The voice was still the language's own, so it follows the language.
+			route["voice"] = routes.default_voice(route.get("driver"), route.get("language"))
+			self._show_voices(route.get("driver"), route.get("voice"))
+
+	def onSave(self):
+		self._collect(self._chosen_script())
+		synth = _active_lingua()
+		try:
+			if synth is not None:
+				saved = synth.apply_scripts(self._scripts)
+			else:
+				saved = routes.save(self._scripts)
+		except Exception:
+			log.error("Lingua: could not save the settings", exc_info=True)
+			saved = False
+		if not saved:
+			log.warning("Lingua: the settings were changed but not written to disk")
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	scriptCategory = _("Lingua")
 
@@ -65,7 +226,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._menu = None
 		self._script_menu = None
 		self._script_items = {}
+		self._register_panel()
 		self._build_menu()
+
+	def _register_panel(self):
+		try:
+			classes = gui.settingsDialogs.NVDASettingsDialog.categoryClasses
+			if LinguaSettingsPanel not in classes:
+				classes.append(LinguaSettingsPanel)
+		except Exception:
+			log.error("Lingua: could not add the settings panel", exc_info=True)
 
 	def _build_menu(self):
 		try:
@@ -89,6 +259,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		script_menu.Bind(wx.EVT_MENU, self._on_script_choice)
 		menu.AppendSubMenu(script_menu, _("Language for a script"))
 		menu.AppendSeparator()
+		menu.Bind(wx.EVT_MENU, self._on_settings, menu.Append(wx.ID_ANY, _("Lingua settings...")))
 		menu.Bind(wx.EVT_MENU, self._on_help, menu.Append(wx.ID_ANY, _("How to use Lingua")))
 		tools_menu.AppendSubMenu(menu, _("Lingua"))
 		self._menu = menu
@@ -98,6 +269,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			if self._menu is not None:
 				gui.mainFrame.sysTrayIcon.toolsMenu.Remove(self._menu)
+		except Exception:
+			pass
+		try:
+			classes = gui.settingsDialogs.NVDASettingsDialog.categoryClasses
+			if LinguaSettingsPanel in classes:
+				classes.remove(LinguaSettingsPanel)
 		except Exception:
 			pass
 		super().terminate()
@@ -127,6 +304,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _on_help(self, evt=None):
 		ui.message(HELP)
+
+	def _on_settings(self, evt=None):
+		"""Open the settings dialog on Lingua's own page."""
+		try:
+			gui.mainFrame.popupSettingsDialog(gui.settingsDialogs.NVDASettingsDialog, LinguaSettingsPanel)
+			return
+		except Exception:
+			log.error("Lingua: could not open the settings dialog", exc_info=True)
+		try:
+			gui.mainFrame.onSettingsCommand(None)
+			return
+		except Exception:
+			log.error("Lingua: could not open the settings at all", exc_info=True)
+		ui.message(_("Open the NVDA menu, Preferences, Settings, and choose Lingua."))
 
 	def _test(self, every=False):
 		log.info("Lingua: the test command was called")
@@ -172,16 +363,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if synth is not None:
 			current = synth.script_language(script)
 		else:
-			_routes, scripts = routes.load(bool(engines.find_eloquence()))
-			current = scripts.get(script) or choices[0]
+			scripts = routes.load(engines.previous_synth())
+			current = (scripts.get(script) or {}).get("language") or choices[0]
 		index = choices.index(current) if current in choices else 0
 		chosen = choices[(index + 1) % len(choices)]
 		if synth is not None:
 			synth.set_script_language(script, chosen)
 		else:
-			saved_routes, saved_scripts = routes.load(bool(engines.find_eloquence()))
-			saved_scripts[script] = chosen
-			routes.save(saved_routes, saved_scripts)
+			scripts = routes.load(engines.previous_synth())
+			route = scripts.get(script) or {}
+			route["language"] = chosen
+			if route.get("voice") == routes.default_voice(route.get("driver"), current):
+				route["voice"] = routes.default_voice(route.get("driver"), chosen)
+			scripts[script] = route
+			routes.save(scripts)
 		try:
 			item.SetLabel(_("%s script: %s") % (langs.script_name(script), langs.choice_name(chosen)))
 		except Exception:
