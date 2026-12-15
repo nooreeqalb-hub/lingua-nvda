@@ -6,12 +6,14 @@ Built for Rosh Rehman, who reads in Hindi, Urdu, Arabic and English, and wanted 
 
 ## What it does
 
-Lingua is a synthesizer for NVDA. It looks at each run of text, works out the language from its script, and speaks it with the voice chosen for that language:
+Lingua is a synthesizer for NVDA. It looks at each run of text, works out the language from its script, and speaks it with the synthesizer, voice and language chosen for that script:
 
-- English: Eloquence when its driver is installed, eSpeak NG otherwise.
-- Every other language eSpeak NG can speak: eSpeak NG, in that language's own voice. That is 128 languages, from Hindi, Urdu and Arabic to Bengali, Tamil, Telugu, Malayalam, Kannada, Gujarati, Punjabi, Nepali, Odia, Assamese, Persian, Turkish, Russian, Chinese, Japanese and Korean.
+- Every script, English included, is read with what you choose in Lingua's settings: any synthesizer NVDA has installed, any of its voices, and any language of that script.
+- Until you choose, nothing changes from what you had. English keeps the synthesizer and the voice NVDA was already using before Lingua, and every other language is read with eSpeak NG in that language's own voice. That is 128 languages, from Hindi, Urdu and Arabic to Bengali, Tamil, Telugu, Malayalam, Kannada, Gujarati, Punjabi, Nepali, Odia, Assamese, Persian, Turkish, Russian, Chinese, Japanese and Korean.
 
 Lingua starts those engines itself, inside its own synthesizer. Nothing else has to be installed, and no other add-on is used or required.
+
+Lingua never looks for a particular synthesizer and never prefers one. The settings list what NVDA actually has, and what you choose there is what Lingua uses.
 
 Everything is spoken. There is no unspoken state, and no step that can leave NVDA without speech.
 
@@ -23,7 +25,24 @@ Download `lingua-<version>.nvda-addon` from the releases page and open it. NVDA 
 
 1. Press NVDA control S to open the list of synthesizers.
 2. Choose Lingua and press Enter.
-3. Lingua says one short line: which voices the languages got, and where the test is.
+3. Lingua says one short line: which synthesizers the scripts got, and where the test is.
+
+## Choosing the synthesizer, voice and language for a script
+
+Open the NVDA menu, Tools, Lingua, Lingua settings. The same page is in NVDA's own settings dialog, NVDA menu, Preferences, Settings, category Lingua.
+
+The page has four lists, in this order:
+
+- Script. Latin (English), Devanagari and Arabic come first, then every other script Lingua knows, by name.
+- Synthesizer. Every synthesizer NVDA has installed. Routers such as Lingua itself are not listed, because a router cannot be used inside another one.
+- Voice. The voices of the synthesizer you picked, each with its language in brackets. The first entry, "The synthesizer's own voice", means the voice that synthesizer is already set to.
+- Language. The languages that script can be read in, from the same list the menu offers.
+
+Change the script and the other three lists follow it. Change the synthesizer and its voices are listed; its own voice is used until you pick another. Change the language and, if the voice was still the language's own, the voice follows the language.
+
+Press OK and the choice is used at once and remembered. Press Cancel and nothing is saved. The rest of the scripts are left exactly as they were.
+
+Two things follow from this. English can be read with the voice you already use elsewhere, because Latin's default is the synthesizer NVDA was using before Lingua, in the voice you had set there. And a language can be read with a voice from a different synthesizer than the rest, one script at a time.
 
 ## Scripts, and saying which language a text is
 
@@ -54,7 +73,7 @@ Sanskrit has no voice of its own in eSpeak NG. Lingua reads it with the Hindi vo
 
 Open the NVDA menu, Tools, Lingua, Test every language. The shortcut is NVDA control alt L.
 
-Lingua says one line for every language it is set to read, and names the voice before the sentence:
+Lingua says one line for every language it is set to read, and names the synthesizer and voice before the sentence:
 
 - English, eSpeak NG. Hello. This is the English voice.
 - Hindi, eSpeak NG. A sentence in Hindi.
@@ -62,15 +81,15 @@ Lingua says one line for every language it is set to read, and names the voice b
 - Arabic, eSpeak NG. A sentence in Arabic.
 - Sanskrit, eSpeak NG with the Hindi voice. A sentence in Sanskrit.
 
-Every line names its voice first, so a language that stays silent still tells you which one it was. A language whose voice this eSpeak NG does not have is named as having no voice, rather than read in the wrong one.
+Every line names its voice first, so a language that stays silent still tells you which one it was. A language whose voice this eSpeak NG does not have is named as having no voice, rather than read in the wrong one. A language you have pointed at another synthesizer is named with that synthesizer, and with the voice you chose for it.
 
-The same menu has "Test every language eSpeak has", which goes through all 128 and can be stopped with the control key, and "What Lingua is using", which says which engines are working and which language each shared script is set to.
+The same menu has "Test every language eSpeak has", which goes through all 128 and can be stopped with the control key, and "What Lingua is using", which says which synthesizers are working, which scripts each one reads, and which language each shared script is set to.
 
 ## When a voice cannot start
 
-Lingua never changes a voice silently. If Eloquence is installed but cannot start, Lingua says so out loud, names the language affected, and reads that language with eSpeak NG instead. If an engine has no voice at all for a language, Lingua says so once, in that language's line, and reads it with the English voice rather than leaving it silent. If a voice stops answering in the middle of a sentence, Lingua moves on rather than leaving NVDA waiting.
+Lingua never changes a voice silently. If a synthesizer you chose cannot start, Lingua says so out loud, names the scripts affected, and reads those scripts with eSpeak NG instead. If an engine has no voice at all for a language, Lingua says so once, in that language's line, and reads it with the English voice rather than leaving it silent. If a voice stops answering in the middle of a sentence, Lingua moves on rather than leaving NVDA waiting.
 
-If Lingua cannot start any voice at all, it refuses to load, and NVDA goes back to the synthesizer you were using.
+If Lingua cannot start eSpeak NG at all, it refuses to load, and NVDA goes back to the synthesizer you were using.
 
 ## Going back
 
@@ -78,20 +97,19 @@ Press NVDA control S and choose your old synthesizer. Lingua never changes the s
 
 ## What it does not do yet
 
-- No settings dialog. English goes to Eloquence when Eloquence is installed, everything else to eSpeak NG.
 - Rate, pitch and volume are the engines' own settings, so they do not appear in Lingua's settings.
-- A script's language is chosen by pressing the menu item in turn. There is no list to jump through yet.
+- The settings page changes one script at a time. There is no single list of every language and every voice at once.
 - Text in a script eSpeak NG has no voice for, such as Khmer or Tibetan, is read with the English voice.
 
 ## Source layout
 
 Every source file sits at the root of this repository, so the whole add-on can be read in one place.
 
-- `lingua.py` is the synthesizer. It splits each utterance into runs of one language, hands each run to its engine, and reports back to NVDA when the last run finished.
+- `lingua.py` is the synthesizer. It splits each utterance into runs of one language, hands each run to the synthesizer chosen for its script, and reports back to NVDA when the last run finished.
 - `langs.py` holds every language eSpeak NG can speak, the script each is written in, and decides the language of a run of text.
-- `engines.py` starts and stops the engines, finds the Eloquence driver under whichever name the machine gives it, and finds the voice for a language in whatever eSpeak NG is installed.
-- `routes.py` says which engine and voice read each language, and which language each script uses.
-- `plugin.py` is the NVDA menu and the commands.
+- `engines.py` starts and stops the engines, lists the synthesizers NVDA has installed, and lists a synthesizer's voices. It knows nothing about any particular synthesizer.
+- `routes.py` says which synthesizer, voice and language each script is read with, and remembers it in one small file.
+- `plugin.py` is the NVDA menu, the settings page, and the commands.
 - `manifest.ini` and `readme.html` are the add-on's details and its help page.
 
 `build.py` puts those files into the layout NVDA requires (`manifest.ini`, `synthDrivers/lingua/`, `globalPlugins/lingua/`, `doc/en/`) and zips them into an `.nvda-addon`.
@@ -107,8 +125,7 @@ Produces `dist/lingua-<version>.nvda-addon`. It is a plain zip, so no build tool
 ## Credits
 
 - [NVDA](https://www.nvaccess.org/), the screen reader this is written for.
-- [eSpeak NG](https://github.com/espeak-ng/espeak-ng), which reads every language here except English on Eloquence, and English too when Eloquence is not installed.
-- Eloquence, when it is installed, for English.
+- [eSpeak NG](https://github.com/espeak-ng/espeak-ng), which reads every language here by default, English included.
 - Built for Rosh Rehman.
 
 Nothing in Lingua is copied from Auto TTS, AutoLang, MultiLang or WorldVoice. Those were read to learn how a router starts another synthesizer; the code here is its own.
